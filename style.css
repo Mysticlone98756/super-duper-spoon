@@ -1,16 +1,12 @@
-/* Mobile-first. The base rules are the phone layout (modelled on Apple Music's
-   lyrics view): small cover + title/artist on top, lyrics filling the screen,
-   transport controls along the bottom.
 
-   The original wallpaper layout (cover | lyrics side by side, tuned for
-   1920x1080) lives in the min-width: 1800px block at the bottom. 1800px is the
-   width that layout needs (100 + 100 + 580 + 120 + 900). Anything narrower gets
-   the stacked layout, so nothing is ever clipped. */
+/* Mobile-first layout.
+   The wallpaper layout (cover | lyrics) is enabled at 1800px and above. */
 
-html, body {
-    margin: 0;
+html,
+body {
     width: 100%;
     height: 100%;
+    margin: 0;
     overflow: hidden;
     background: #111;
     overscroll-behavior: none;
@@ -21,30 +17,24 @@ body {
     -webkit-tap-highlight-color: transparent;
 }
 
-/* ── Kawarp background ── */
-#bg {
+/* ── Background ── */
+#bg,
+#bg-scrim {
     position: fixed;
-    top: 0;
-    left: 0;
+    inset: 0;
     width: 100%;
     height: 100%;
-    display: block;
-    z-index: 0;
     pointer-events: none;
 }
 
-/* Darkens the background so lyrics stay readable over bright covers.
-   Same z-index as #bg but later in the DOM, so it paints on top of it and
-   under .app-layout. bg-scrim.js sets --scrim (0.10 for dark covers up to 0.55
-   for white ones); the fade is as long as Kawarp's own crossfade. */
-#bg-scrim {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
+#bg {
+    display: block;
     z-index: 0;
-    pointer-events: none;
+}
+
+/* Darkens bright covers; bg-scrim.js controls --scrim. */
+#bg-scrim {
+    z-index: 0;
     background: #000;
     opacity: var(--scrim, 0.25);
     transition: opacity 3.5s ease;
@@ -55,21 +45,20 @@ body {
     position: relative;
     z-index: 1;
     box-sizing: border-box;
-    width: 100%;
-    max-width: 760px;          /* keeps lyric lines readable on tablets / small laptops */
-    margin: 0 auto;
-    height: 100vh;
-    height: 100dvh;            /* excludes the mobile browser's collapsing toolbar */
-
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-        "cover    info"
-        "lyrics   lyrics"
-        "controls controls";
-    column-gap: 14px;
+    grid-template:
+        "cover info" auto
+        "lyrics lyrics" minmax(0, 1fr)
+        "controls controls" auto
+        / 56px minmax(0, 1fr);
     align-items: center;
+    column-gap: 14px;
+
+    width: 100%;
+    max-width: 760px;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0 auto;
 
     padding:
         calc(env(safe-area-inset-top, 0px) + 20px)
@@ -81,19 +70,19 @@ body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* The wrapper disappears so cover / info / controls become grid items. */
+/* Makes cover, info, and controls direct grid items. */
 #left-panel {
     display: contents;
 }
 
 /* ── Cover art ── */
 .cover-art {
-    grid-area: cover;
     position: relative;
+    grid-area: cover;
     width: 56px;
     height: 56px;
-    border-radius: 8px;
     overflow: hidden;
+    border-radius: 8px;
     background: rgba(30, 30, 40, 0.3);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
@@ -101,8 +90,7 @@ body {
 .cover-art img,
 .cover-art video {
     position: absolute;
-    top: 0;
-    left: 0;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -111,10 +99,10 @@ body {
 .cover-art img {
     display: block;
     z-index: 1;
-    color: transparent;        /* hide alt text if cover.png can't be loaded */
+    color: transparent;
 }
 
-/* Animated cover: hidden until ui_controller.js has a decodable frame. */
+/* Hidden until ui_controller.js has a decodable frame. */
 .cover-art video {
     display: none;
     z-index: 2;
@@ -133,39 +121,32 @@ body {
 
 .track-title,
 .track-artist {
-    white-space: nowrap;
     overflow: hidden;
+    white-space: nowrap;
     text-overflow: ellipsis;
     line-height: 1.3;
 }
 
 .track-title {
-    /* The side padding is cancelled by the negative margin. It gives the
-       marquee's edge fade room outside the text, so a title that fits (or a
-       scrolling one at rest) is never faded. */
     margin: 0 -10px 2px;
     padding: 0 10px;
+    color: white;
     font-size: 1.0625rem;
     font-weight: 600;
-    color: white;
 }
 
 .track-artist {
     margin: 0;
+    color: rgba(255, 255, 255, 0.6);
     font-size: 0.9375rem;
     font-weight: 400;
-    color: rgba(255, 255, 255, 0.6);
 }
 
-/* ── Title marquee ──
-   ui_controller.js adds .is-scrolling (and sets --marquee-shift /
-   --marquee-duration) only when the title is wider than its box. Otherwise the
-   title stays still, with an ellipsis if it's cut off. The text pauses at both
-   ends, then scrolls back. */
+/* ── Title marquee ── */
 .track-title.is-scrolling {
     text-align: left;
     -webkit-mask-image: linear-gradient(to right, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
-            mask-image: linear-gradient(to right, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
 }
 
 .track-title.is-scrolling .marquee-text {
@@ -191,12 +172,17 @@ body {
     box-sizing: border-box;
     width: 100%;
     height: 100%;
-    /* soft fade where lines scroll under the header / controls */
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 40px), transparent 100%);
-            mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 40px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 40px), transparent 100%);
 }
 
 am-lyrics {
+    width: 100%;
+    height: 100%;
+    isolation: isolate;
+    line-height: 1.32;
+    letter-spacing: -.04em;
+
     --am-lyrics-highlight-color: #f6f4ef;
     --lyrics-scroll-padding-top: 18%;
     --lyplus-blur-amount: .16em;
@@ -205,11 +191,6 @@ am-lyrics {
     --lyplus-padding-line: 6px;
     --lyplus-text-color: rgb(246, 244, 239, .08);
     --lyplus-active-color: #f6f4ef;
-    height: 100%;
-    width: 100%;
-    line-height: 1.32;
-    letter-spacing: -.04em;
-    isolation: isolate;
 }
 
 /* ── Transport controls ── */
@@ -226,7 +207,7 @@ am-lyrics {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 48px;               /* comfortable touch target */
+    width: 48px;
     height: 48px;
     padding: 0;
     border: none;
@@ -235,42 +216,46 @@ am-lyrics {
     color: rgba(255, 255, 255, 0.8);
     font-size: 24px;
     cursor: pointer;
-    touch-action: manipulation; /* no double-tap zoom delay */
+    touch-action: manipulation;
+}
+
+.media-controls button svg {
+    display: block;
+    width: auto;
+    height: .85em;
+    overflow: visible;
 }
 
 .media-controls button:hover {
-    color: rgba(255, 255, 255, 1);
-    background-color: rgba(255, 255, 255, 0.1);
+    color: white;
 }
 
 .media-controls button:active {
-    transform: scale(0.92);
+    transform: scale(.92);
 }
 
 .media-controls .play-btn {
     width: 64px;
-    height: 64px;
-    color: rgba(255, 255, 255, 0.95);
-    background-color: rgba(255, 255, 255, 0.08);
+    height: 1em;
+    color: rgba(255, 255, 255, .95);
 }
 
-.media-controls .play-btn:hover {
-    background-color: rgba(255, 255, 255, 0.18);
-}
-
-/* Landscape phones: very little height, so tighten the chrome. */
+/* ── Landscape phones ── */
 @media (max-height: 520px) {
     .app-layout {
         padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
     }
+
     .media-controls {
         gap: 24px;
         padding: 2px 0;
     }
+
     .media-controls button {
         width: 40px;
         height: 40px;
     }
+
     .media-controls .play-btn {
         width: 48px;
         height: 48px;
@@ -281,8 +266,8 @@ am-lyrics {
 @media (min-width: 1800px) {
     .app-layout {
         display: flex;
-        justify-content: center;
         align-items: center;
+        justify-content: center;
         gap: 120px;
         max-width: none;
         margin: 0;
@@ -295,8 +280,8 @@ am-lyrics {
         flex-direction: column;
         align-items: center;
         gap: 20px;
+        width: 580px;
         margin-left: 100px;
-        width: 580px;          /* = cover width; a long single-line title must not widen the panel */
         text-align: center;
     }
 
@@ -319,8 +304,8 @@ am-lyrics {
     }
 
     .track-artist {
+        color: rgba(255, 255, 255, .7);
         font-size: 1.5rem;
-        color: rgba(255, 255, 255, 0.7);
     }
 
     .media-controls {
@@ -354,11 +339,10 @@ am-lyrics {
         width: 900px;
         max-width: 900px;
         height: 911px;
-        margin-left: auto;
-        margin-right: 0;
+        margin: 0 0 0 auto;
         padding-right: 20px;
         -webkit-mask-image: none;
-                mask-image: none;
+        mask-image: none;
     }
 
     am-lyrics {

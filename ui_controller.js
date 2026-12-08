@@ -83,12 +83,29 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(updateMarquee);
 
     function updatePlayPauseButton(paused) {
-        if (paused === shownPaused) return;
-        shownPaused = paused;
-        playPauseBtn.innerHTML = paused
-            ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>'
-            : '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
-    }
+    if (paused === shownPaused) return;
+    shownPaused = paused;
+
+    playPauseBtn.innerHTML = paused
+        ? `<svg xmlns="http://www.w3.org/2000/svg"
+               width="16.659" height="16.407"
+               viewBox="0 0 16.659 16.407"
+               fill="none">
+             <path
+               d="M2.08 14.974c0 .965.554 1.421 1.222 1.421.288 0 .6-.091.892-.25L15.57 9.5c.808-.477 1.088-.786 1.088-1.303s-.28-.825-1.088-1.302L4.194.251A1.9 1.9 0 0 0 3.302 0C2.634 0 2.08.456 2.08 1.42Z"
+               fill="currentColor"
+               fill-opacity="0.85"/>
+           </svg>`
+        : `<svg xmlns="http://www.w3.org/2000/svg"
+               width="11.912" height="16.158"
+               viewBox="0 0 11.912 16.158"
+               fill="none">
+             <path
+               d="M1.305 16.146h2.22c.848 0 1.294-.446 1.294-1.305V1.305C4.819.405 4.373 0 3.524 0h-2.22C.447 0 0 .446 0 1.305V14.84c0 .859.446 1.305 1.305 1.305m7.093 0h2.22c.848 0 1.294-.446 1.294-1.305V1.305c0-.9-.446-1.305-1.294-1.305h-2.22C7.54 0 7.093.446 7.093 1.305V14.84c0 .859.446 1.305 1.305 1.305"
+               fill="currentColor"
+               fill-opacity="0.85"/>
+           </svg>`;
+}
 
     // Runs on every media-update (several per second), so only touch the DOM
     // when something actually changed.
