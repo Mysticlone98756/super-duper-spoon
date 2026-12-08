@@ -3,7 +3,8 @@
 //   - receives position_update (from Windows media controls)
 //   - receives track_meta (cover URL + ISRC + track identity, relayed from the
 //     Spicetify extension time-transferrer.js; null when Spotify goes away)
-//   - sends playback commands back
+//   - sends playback commands back, optionally with a value
+//     (e.g. 'MediaAction.Seek' with a target position in milliseconds)
 //
 // Spotify's view of the current track lives in window.__mediaState.spotify:
 //   { uri, title, artist, album, durationMs, isrc }   (isrc is null while the
@@ -173,10 +174,14 @@
         };
     }
 
-    // Send a command (play/pause/next/...) to the backend, used by the UI controller
-    window.wallpaperSendMediaCommand = function(command) {
+    // Send a command (play/pause/next/seek...) to the backend. `value` is
+    // optional and only included when given: lyrics.js uses it for
+    // ('MediaAction.Seek', positionMs). ui_controller.js passes just a command.
+    window.wallpaperSendMediaCommand = function(command, value) {
         if (socket && socket.readyState === WebSocket.OPEN) {
-            socket.send(JSON.stringify({ command: command }));
+            const msg = { command: command };
+            if (value !== undefined) msg.value = value;
+            socket.send(JSON.stringify(msg));
         } else {
             console.warn('[Bridge WS] Cannot send command, WebSocket is not open.');
         }

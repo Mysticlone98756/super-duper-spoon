@@ -120,8 +120,9 @@ async def update_media_info(manager):
         # instant -- only the *send*/print are throttled above.
         await asyncio.sleep(0.01)
 
-# Handle incoming media action commands
-async def process_media_command(manager, action):
+# Handle incoming media action commands. `value` is the optional payload that
+# came with the command (for "seek": the target position in milliseconds).
+async def process_media_command(manager, action, value=None):
     session = manager.get_current_session()
     if not session:
         print("\n[WS] Command received but no active media session found.")
@@ -147,6 +148,30 @@ async def process_media_command(manager, action):
         elif action in ["previous", "MediaAction.SkipPrevious", "MediaAction.Previous"]:
             await session.try_skip_previous_async()
             print("\n[WS] Skipped to Previous track")
+
+        elif action in ["seek", "MediaAction.Seek"]:
+            if value is None:
+                print("\n[WS] Seek command received without a position.")
+                return
+            target_ms = max(0, int(float(value)))
+            duration_ms = current_data.get("duration_ms", 0)
+            if duration_ms:
+                target_ms = min(target_ms, duration_ms)
+            # Windows wants 100-nanosecond ticks
+            ok = await session.try_change_playback_position_async(target_ms * 10_000)
+            print(f"\n[WS] Seek to {_fmt_mmss(target_ms)} ({'ok' if ok else 'refused by player'})")
+
+            # Fallback for players that refuse SMTC seeking (Spotify may):
+            # ask the Spicetify extension to seek itself. This is a no-op
+            # when the extension isn't connected. Note it seeks Spotify even
+            # if a different player is the active media session.
+            if not ok and meta_sources:
+                await asyncio.gather(
+                    *[s.send_str(json.dumps({"type": "seek", "position_ms": target_ms}))
+                      for s in list(meta_sources)],
+                    return_exceptions=True
+                )
+                print("[WS] Forwarded seek to the Spicetify extension")
 
     except Exception as err:
         print(f"\n[WS] Error executing command '{action}': {err}")
@@ -196,7 +221,7 @@ async def websocket_handler(request):
                     command = payload.get("command")
 
                     if command:
-                        await process_media_command(manager, command)
+                        await process_media_command(manager, command, payload.get("value"))
                     elif "cover" in payload or "isrc" in payload or "track" in payload:
                         await handle_track_meta(ws, payload)
                 except json.JSONDecodeError:

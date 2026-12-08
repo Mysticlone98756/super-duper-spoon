@@ -1,5 +1,6 @@
 // lyrics.js – Internal clock (pause-aware, no small backward steps)
 //             + version-aware lrc.red ISRC lookup
+//             + click a lyric line to seek
 //
 // CLOCK
 //  * The clock freezes while paused (is_playing === false).
@@ -18,6 +19,11 @@
 //  * If nothing scores as a confident match, lrc.red is skipped for that
 //    track (so wrong-version lyrics are not shown out of sync) and the other
 //    providers take over. Set SKIP_LRC_WHEN_UNSURE = false to disable that.
+//
+// CLICK TO SEEK
+//  * am-lyrics fires 'line-click' with detail.timestamp (ms). We jump our own
+//    clock there immediately and ask clock.py to seek the real player via
+//    window.wallpaperSendMediaCommand('MediaAction.Seek', ms).
 (function() {
     'use strict';
 
@@ -429,6 +435,35 @@
         player.isrc = useIsrc ? choice.hit.isrc : '';
     }
 
+    // ── Click a lyric line to seek ───────────────────────────────────────
+    // am-lyrics fires 'line-click' with detail.timestamp in milliseconds.
+    // After a seek, the OS keeps reporting the OLD position for a few polls.
+    // Ignore server drift for a moment so the lyrics don't snap back first.
+    const SEEK_HOLD_MS = 1200;
+    let seekHoldUntil = 0;
+
+    function seekTo(ms) {
+        ms = Math.max(0, Math.round(ms));
+        // Optimistic: move our own clock right away. lastAppliedMs = -1 also
+        // bypasses the "hold still on small backward steps" rule.
+        lastAppliedMs = -1;
+        pendingDrift = null;
+        seekHoldUntil = performance.now() + SEEK_HOLD_MS;
+        calibrate(ms);
+
+        if (typeof window.wallpaperSendMediaCommand === 'function') {
+            window.wallpaperSendMediaCommand('MediaAction.Seek', ms);
+        }
+    }
+
+    function onLineClick(event) {
+        const d = event.detail || {};
+        console.log('[Lyrics] line-click detail:', d);
+        const ms = d.timestamp;
+        if (typeof ms !== 'number' || !isFinite(ms)) return;
+        seekTo(ms);
+    }
+
     function onMediaUpdate(event) {
         const detail = event.detail;
         if (!detail) return;
@@ -448,6 +483,7 @@
             // New track: the old position no longer applies.
             lastAppliedMs = 0;
             pendingDrift = null;
+            seekHoldUntil = 0;
         }
 
         const serverPosMs = position * 1000;
@@ -466,6 +502,9 @@
             calibrate(serverPosMs);
             return;
         }
+
+        // Just seeked: don't let a stale OS position pull the clock back.
+        if (performance.now() < seekHoldUntil) return;
 
         const currentMs = getCurrentPositionMs();
         const drift = serverPosMs - currentMs;
@@ -539,6 +578,10 @@
     function init() {
         console.log('[Lyrics] Pause-aware clock + version-aware lrc.red lookup started.');
         installLrcRedGate();
+
+        const player = getPlayer();
+        if (player) player.addEventListener('line-click', onLineClick);
+
         window.addEventListener('media-update', onMediaUpdate);
         animationFrameId = requestAnimationFrame(animate);
 
