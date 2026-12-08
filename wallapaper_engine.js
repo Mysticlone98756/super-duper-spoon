@@ -43,12 +43,12 @@
                 window.wallpaperWriteFile('cover.png', pngDataUrl.split(',')[1]);
                 console.log('[WPE] cover.png saved.');
                 setTimeout(() => {
-                    window.dispatchEvent(new CustomEvent('cover-updated'));
+                    window.dispatchEvent(new CustomEvent('cover-updated', { detail: { canvas } }));
                 }, DISK_WRITE_SETTLE_MS);
             } else {
                 // wallpaperWriteFile unavailable: include dataUrl so listeners
                 // apply the art directly instead of re-reading a stale file.
-                window.dispatchEvent(new CustomEvent('cover-updated', { detail: { dataUrl: pngDataUrl } }));
+                window.dispatchEvent(new CustomEvent('cover-updated', { detail: { canvas, dataUrl: pngDataUrl } }));
             }
         };
         img.src = dataUrl;

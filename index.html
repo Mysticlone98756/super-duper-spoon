@@ -11,6 +11,8 @@
 <body>
     <!-- Kawarp background -->
     <canvas id="bg"></canvas>
+    <!-- Dark layer over Kawarp; bg-scrim.js sets its strength from the cover's brightness -->
+    <div id="bg-scrim"></div>
 
     <div class="app-layout">
         <!-- Cover, title/artist, transport controls. On narrow screens this
@@ -66,6 +68,7 @@
     <script src="media-bridge.js"></script>        <!-- clock.py websocket: position, Spotify metadata -->
     <script src="lyrics.js"></script>              <!-- lyrics clock + lrc.red lookup -->
     <script src="ui_controller.js"></script>       <!-- cover, title, controls, animated covers -->
+    <script src="bg-scrim.js"></script>            <!-- background scrim strength from cover brightness -->
     <script type="module" src="bg.js"></script>    <!-- Kawarp background -->
 </body>
 </html>

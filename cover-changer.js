@@ -67,11 +67,11 @@
                 window.wallpaperWriteFile('cover.png', dataUrl.split(',')[1]);
                 console.log('[CoverChanger] cover.png saved.');
                 setTimeout(() => {
-                    window.dispatchEvent(new CustomEvent('cover-updated'));
+                    window.dispatchEvent(new CustomEvent('cover-updated', { detail: { canvas } }));
                 }, DISK_WRITE_SETTLE_MS);
             } else {
                 // cover.png was NOT written: listeners must use the data URL.
-                window.dispatchEvent(new CustomEvent('cover-updated', { detail: { dataUrl } }));
+                window.dispatchEvent(new CustomEvent('cover-updated', { detail: { canvas, dataUrl } }));
             }
         } catch (e) {
             console.warn('[CoverChanger] Failed to save cover:', e);

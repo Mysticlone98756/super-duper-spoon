@@ -33,6 +33,23 @@ body {
     pointer-events: none;
 }
 
+/* Darkens the background so lyrics stay readable over bright covers.
+   Same z-index as #bg but later in the DOM, so it paints on top of it and
+   under .app-layout. bg-scrim.js sets --scrim (0.10 for dark covers up to 0.55
+   for white ones); the fade is as long as Kawarp's own crossfade. */
+#bg-scrim {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+    background: #000;
+    opacity: var(--scrim, 0.25);
+    transition: opacity 3.5s ease;
+}
+
 /* ── Layout (phone) ── */
 .app-layout {
     position: relative;
