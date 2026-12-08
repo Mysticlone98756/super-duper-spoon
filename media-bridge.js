@@ -1,24 +1,19 @@
 // media-bridge.js
-// Talks to the Python backend (ws://127.0.0.1:5002/ws):
-//   - receives position_update (position / duration / is_playing)
-//   - receives media_properties (title / artist / album from the Windows media
-//     session), so the page works without Wallpaper Engine (e.g. GitHub Pages)
+// Talks to the Python backend (clock.py, /ws on port 5002):
+//   - receives position_update (from Windows media controls)
 //   - receives track_meta (cover URL + ISRC + track identity, relayed from the
 //     Spicetify extension time-transferrer.js; null when Spotify goes away)
 //   - sends playback commands back
 //
-// Title/artist priority: the OS (media_properties) wins. If the OS reports
-// nothing, Spotify's own title/artist from track_meta are used instead.
-//
 // Spotify's view of the current track lives in window.__mediaState.spotify:
 //   { uri, title, artist, album, durationMs, isrc }   (isrc is null while the
-//   lookup is still pending, '' never; null/undefined state = no Spotify data)
+//   lookup is still pending; spotify itself is null when there is no data)
 // Whenever it changes, a 'track-meta' event is dispatched with the same shape
 // in event.detail so lyrics.js can react (e.g. when the ISRC arrives late).
 (function() {
     'use strict';
 
-    // Shared with wallpaper_engine.js. Merge instead of overwrite so whichever
+    // Shared with wallapaper_engine.js. Merge instead of overwrite so whichever
     // script loads second doesn't wipe the other's values.
     window.__mediaState = Object.assign({
         title: '',
@@ -27,14 +22,34 @@
         position: 0,
         duration: 0,
         is_playing: false,
-        cover: '',
         spotify: null,
-        _lastArt: null,
-        _osTitle: false   // true while the OS is supplying the title
+        _lastArt: null
     }, window.__mediaState || {});
 
-    const WS_URL = 'wss://rubdown-makeshift-fraternal.ngrok-free.dev/ws';
+    // Where the backend (clock.py) is, depending on how this page was opened:
+    //  * https page      -> the ngrok tunnel that forwards to clock.py's port.
+    //                       Browsers block plain ws:// from an https page, so
+    //                       this has to be wss:// (ngrok terminates the TLS).
+    //  * plain http page -> the machine that served it, on clock.py's port
+    //                       (start clock.py with --host 0.0.0.0 for that).
+    //  * file://         -> Wallpaper Engine, so it's this machine.
+    const TUNNEL_HOST = 'rubdown-makeshift-fraternal.ngrok-free.dev';
+
+    function resolveWsUrl() {
+        if (location.protocol === 'https:') return 'wss://' + TUNNEL_HOST + '/ws';
+        if (location.protocol === 'http:' && location.hostname) {
+            return 'ws://' + location.hostname + ':5002/ws';
+        }
+        return 'ws://127.0.0.1:5002/ws';
+    }
+
+    const WS_URL = resolveWsUrl();
     const RETRY_MS = 2000;
+
+    // Only Wallpaper Engine provides an OS media session (title/artist). In a
+    // plain browser nothing else names the track, so Spotify's text is used.
+    const HAS_OS_MEDIA_SESSION = typeof window.wallpaperRegisterMediaPropertiesListener === 'function';
+    let textFromSpotify = false;
 
     let socket = null;
     let lastAppliedCoverUrl = '';
@@ -46,16 +61,34 @@
     }
 
     function notifyTrackMeta() {
+        const sp = window.__mediaState.spotify;
         window.dispatchEvent(new CustomEvent('track-meta', {
-            detail: window.__mediaState.spotify
-                ? { ...window.__mediaState.spotify }
-                : null
+            detail: sp ? { ...sp } : null
         }));
+    }
+
+    // Returns true when title/artist/album were changed.
+    function syncTextFromSpotify() {
+        if (HAS_OS_MEDIA_SESSION) return false;
+        const s = window.__mediaState;
+        const sp = s.spotify;
+        if (sp) {
+            s.title = sp.title;
+            s.artist = sp.artist;
+            s.album = sp.album;
+            textFromSpotify = true;
+            return true;
+        }
+        if (textFromSpotify) {
+            s.title = s.artist = s.album = '';
+            textFromSpotify = false;
+            return true;
+        }
+        return false;
     }
 
     function handleCoverUpdate(cover) {
         const url = cover || '';
-        window.__mediaState.cover = url;
 
         if (url) {
             // The extension sends each track twice (once immediately, once
@@ -70,47 +103,25 @@
                 }
             }
         } else {
-            // Spotify went away: let other art sources take over again
+            // Spotify went away: let Wallpaper Engine's own art take over again
             lastAppliedCoverUrl = '';
             window.__mediaState._lastArt = null;
         }
-        notifyUpdate();
-    }
-
-    // OS title/artist/album from clock.py
-    function handleMediaProperties(data) {
-        const s = window.__mediaState;
-        const osHasTrack = Boolean(data.title);
-        s._osTitle = osHasTrack;
-
-        // If the OS reports nothing but Spotify is connected, keep Spotify's text.
-        if (osHasTrack || !s.spotify) {
-            s.title = data.title || '';
-            s.artist = data.artist || '';
-            s.album = data.album || '';
-        }
-        notifyUpdate();
     }
 
     // data = { cover, isrc, track: { uri, title, artist, album, durationMs } }
     // or null when Spotify/Spicetify disconnected.
     function handleTrackMeta(data) {
-        const s = window.__mediaState;
-
         if (!data) {
-            if (!s._osTitle) {
-                s.title = '';
-                s.artist = '';
-                s.album = '';
-            }
-            s.spotify = null;
+            window.__mediaState.spotify = null;
+            if (syncTextFromSpotify()) notifyUpdate();
             handleCoverUpdate('');
             notifyTrackMeta();
             return;
         }
 
         const t = data.track || {};
-        s.spotify = {
+        window.__mediaState.spotify = {
             uri: t.uri || null,
             title: t.title || '',
             artist: t.artist || '',
@@ -118,17 +129,10 @@
             durationMs: Number(t.durationMs) || 0,
             isrc: data.isrc || null
         };
-        console.log('[Bridge WS] track_meta:', s.spotify);
+        console.log('[Bridge WS] track_meta:', window.__mediaState.spotify);
 
-        // No OS title: use Spotify's. Set BEFORE the cover is applied, because
-        // cover-changer.js ties the cover to the current track key.
-        if (!s._osTitle && t.title) {
-            s.title = t.title;
-            s.artist = t.artist || '';
-            s.album = t.album || '';
-            notifyUpdate();
-        }
-
+        // Title first: cover-changer.js keys the incoming cover to the current title.
+        if (syncTextFromSpotify()) notifyUpdate();
         handleCoverUpdate(data.cover);
         notifyTrackMeta();
     }
@@ -151,12 +155,8 @@
                         window.__mediaState.is_playing = msg.data.is_playing;
                     }
                     notifyUpdate();
-                } else if (msg.type === 'media_properties' && msg.data) {
-                    handleMediaProperties(msg.data);
                 } else if (msg.type === 'track_meta') {
                     handleTrackMeta(msg.data); // data may be null (Spotify gone)
-                } else if (msg.type === 'cover_update' && msg.data) {
-                    handleCoverUpdate(msg.data.cover); // legacy message type
                 }
             } catch (err) {
                 console.error('[Bridge WS] Parse error:', err);
@@ -164,7 +164,7 @@
         };
 
         socket.onclose = function() {
-            console.warn(`[Bridge WS] Disconnected. Retrying in ${RETRY_MS / 1000} seconds...`);
+            console.warn('[Bridge WS] Disconnected. Retrying in ' + RETRY_MS / 1000 + ' seconds...');
             setTimeout(initWebSocket, RETRY_MS);
         };
 
@@ -174,14 +174,19 @@
     }
 
     // Send a command (play/pause/next/...) to the backend, used by the UI controller
-    window.wallpaperSendMediaCommand = function(command, value) {
+    window.wallpaperSendMediaCommand = function(command) {
         if (socket && socket.readyState === WebSocket.OPEN) {
-            console.log(`[Bridge WS] Sending command: ${command}`, value);
-            socket.send(JSON.stringify({ command: command, value: value }));
+            socket.send(JSON.stringify({ command: command }));
         } else {
             console.warn('[Bridge WS] Cannot send command, WebSocket is not open.');
         }
     };
 
     initWebSocket();
+
+    // NOTE: wallpaperRegisterMediaPropertiesListener is intentionally NOT
+    // registered here. Wallpaper Engine only keeps one active callback per
+    // listener type, so registering it again would silently replace the one in
+    // wallapaper_engine.js. That script already dispatches 'media-update' with
+    // title/artist.
 })();

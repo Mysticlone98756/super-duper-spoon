@@ -1,3 +1,4 @@
+import argparse
 import asyncio
 import collections
 import datetime
@@ -11,7 +12,7 @@ from winrt.windows.media.control import (
 current_data = {
     "position_ms": 0,
     "duration_ms": 0,
-    "server_time_ms": 0
+    "is_playing": False
 }
 
 connected_websockets = set()
@@ -47,20 +48,16 @@ def _fmt_mmss(ms):
     return f"{total_s // 60:02d}:{total_s % 60:02d}"
 
 def _print_status_line(data):
-    # \r moves the cursor back to the start of the line instead of advancing
-    # to a new one, so this overwrites in place each time rather than
-    # scrolling. Fields are padded to a fixed width so only the digits/state
-    # visibly change, not the layout around them. end="" + flush=True are
-    # required for \r to work -- print()'s default newline would defeat it.
+    # \r rewrites the same console line instead of scrolling. Fields are padded
+    # to a fixed width so only the digits/state visibly change.
     state = "▶ playing" if data.get("is_playing") else "⏸ paused "
     pos = _fmt_mmss(data.get("position_ms", 0))
     dur = _fmt_mmss(data.get("duration_ms", 0))
     clients = len(connected_websockets)
-    line = f"[WS] {state} | {pos} / {dur} | clients: {clients:<2}"
-    print(f"\r{line}", end="", flush=True)
+    print(f"\r[WS] {state} | {pos} / {dur} | clients: {clients:<2}", end="", flush=True)
 
 async def update_media_info(manager):
-    global current_data, _last_sent_time
+    global _last_sent_time
     while True:
         try:
             session = manager.get_current_session()
@@ -71,7 +68,7 @@ async def update_media_info(manager):
                     last_update = timeline.last_updated_time
                     now_utc = datetime.datetime.now(datetime.timezone.utc)
                     elapsed_ms = int((now_utc - last_update).total_seconds() * 1000)
-                    
+
                     playback_info = session.get_playback_info()
                     raw_is_playing = bool(playback_info and playback_info.playback_status == 4)
 
@@ -81,28 +78,26 @@ async def update_media_info(manager):
                     # of base_position_ms.
                     _playing_history.append(raw_is_playing)
                     is_playing = sum(_playing_history) > len(_playing_history) // 2
-                    
+
                     if is_playing:
                         true_position_ms = base_position_ms + elapsed_ms
                     else:
                         true_position_ms = base_position_ms
-                        
+
                     max_duration_ms = int(timeline.end_time.total_seconds() * 1000)
                     true_position_ms = max(0, min(true_position_ms, max_duration_ms))
-                    
+
                     current_data.update({
                         "position_ms": true_position_ms,
                         "duration_ms": max_duration_ms,
-                        "is_playing": is_playing,
-                        "server_time_ms": int(time.time() * 1000)
+                        "is_playing": is_playing
                     })
             else:
                 _playing_history.clear()
                 current_data.update({
                     "position_ms": 0,
                     "duration_ms": 0,
-                    "is_playing": False,
-                    "server_time_ms": int(time.time() * 1000)
+                    "is_playing": False
                 })
 
             now = time.time()
@@ -126,31 +121,29 @@ async def update_media_info(manager):
         await asyncio.sleep(0.01)
 
 # Handle incoming media action commands
-async def process_media_command(manager, action, value=None):
+async def process_media_command(manager, action):
     session = manager.get_current_session()
     if not session:
         print("\n[WS] Command received but no active media session found.")
         return
 
     try:
-        # Play / Pause Controls
         if action in ["MediaAction.PlayPause", "playpause"]:
             await session.try_toggle_play_pause_async()
             print("\n[WS] Toggled Play/Pause")
-            
+
         elif action in ["play", "MediaAction.Play"]:
             await session.try_play_async()
             print("\n[WS] Play command executed")
-            
+
         elif action in ["pause", "MediaAction.Pause"]:
             await session.try_pause_async()
             print("\n[WS] Pause command executed")
-            
-        # Track Navigation (Next / Previous)
+
         elif action in ["next", "MediaAction.SkipNext", "MediaAction.Next"]:
             await session.try_skip_next_async()
             print("\n[WS] Skipped to Next track")
-            
+
         elif action in ["previous", "MediaAction.SkipPrevious", "MediaAction.Previous"]:
             await session.try_skip_previous_async()
             print("\n[WS] Skipped to Previous track")
@@ -183,7 +176,7 @@ async def websocket_handler(request):
     global last_track_meta
     ws = web.WebSocketResponse()
     await ws.prepare(request)
-    
+
     connected_websockets.add(ws)
     print(f"\n[WS] Client connected from {request.remote}")
     manager = request.app['media_manager']
@@ -201,10 +194,9 @@ async def websocket_handler(request):
                 try:
                     payload = json.loads(msg.data)
                     command = payload.get("command")
-                    value = payload.get("value", None)
-                    
+
                     if command:
-                        await process_media_command(manager, command, value)
+                        await process_media_command(manager, command)
                     elif "cover" in payload or "isrc" in payload or "track" in payload:
                         await handle_track_meta(ws, payload)
                 except json.JSONDecodeError:
@@ -224,10 +216,10 @@ async def websocket_handler(request):
 
     return ws
 
-async def main():
+async def main(host, port):
     manager = await SessionManager.request_async()
     print("Windows Media Controls manager acquired.")
-    
+
     asyncio.create_task(update_media_info(manager))
 
     app = web.Application()
@@ -236,11 +228,18 @@ async def main():
 
     runner = web.AppRunner(app)
     await runner.setup()
-    site = web.TCPSite(runner, '127.0.0.1', 5002)
+    site = web.TCPSite(runner, host, port)
     await site.start()
-    
-    print("Server running on ws://127.0.0.1:5002/ws")
+
+    print(f"Server running on ws://{host}:{port}/ws")
     await asyncio.Event().wait()
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description="Windows media -> wallpaper websocket relay")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="interface to listen on. Use 0.0.0.0 to let a phone on your "
+                             "network connect (anyone on that network can then control playback)")
+    parser.add_argument("--port", type=int, default=5002,
+                        help="port (time-transferrer.js and media-bridge.js expect 5002)")
+    args = parser.parse_args()
+    asyncio.run(main(args.host, args.port))

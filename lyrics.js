@@ -250,9 +250,6 @@
     // actually playing (title + artist agree), because Windows' media session
     // can show a different player than the one the extension reports.
     const SPOTIFY_ISRC_WAIT_MS = 2000; // how long to wait for a pending ISRC
-    // Kill switch for bisecting: false = behave exactly like before the Spotify
-    // ISRC work (scored lrc.red lookup only, no spotify-id / song-album).
-    const USE_SPOTIFY = false;
 
     function spotifyMatches(title, artist) {
         const sp = window.__mediaState && window.__mediaState.spotify;
@@ -293,7 +290,7 @@
     // can never linger.
     function spotifyExtras(title, artist) {
         const sp = window.__mediaState && window.__mediaState.spotify;
-        if (!USE_SPOTIFY || !sp || !spotifyMatches(title, artist)) return { spotifyId: '', album: '' };
+        if (!sp || !spotifyMatches(title, artist)) return { spotifyId: '', album: '' };
         const m = /^spotify:track:([A-Za-z0-9]{22})$/.exec(sp.uri || '');
         return { spotifyId: m ? m[1] : '', album: sp.album || '' };
     }
@@ -357,7 +354,7 @@
             durationSec = state.duration > 0 ? state.duration : 0;
 
             // Preferred path: Spotify told us the exact ISRC, no match.json needed.
-            if (USE_SPOTIFY && spotifyMatches(title, artist)) {
+            if (spotifyMatches(title, artist)) {
                 const isrc = await waitForSpotifyIsrc(title, artist, token);
                 if (token !== trackToken) return;
                 if (isrc) {
@@ -430,7 +427,6 @@
         player.songAlbum = fallbackExtras.album;
         player.spotifyId = fallbackExtras.spotifyId;
         player.isrc = useIsrc ? choice.hit.isrc : '';
-        console.log('[Lyrics] track applied to am-lyrics (fallback path): "' + title + '"');
     }
 
     function onMediaUpdate(event) {
@@ -452,8 +448,6 @@
             // New track: the old position no longer applies.
             lastAppliedMs = 0;
             pendingDrift = null;
-            const fallback = document.getElementById('fallback-msg');
-            if (fallback) fallback.style.display = newTitle ? 'none' : 'block';
         }
 
         const serverPosMs = position * 1000;
@@ -552,10 +546,6 @@
             onMediaUpdate({ detail: window.__mediaState });
         }
     }
-
-    window.addEventListener('beforeunload', () => {
-        if (animationFrameId) cancelAnimationFrame(animationFrameId);
-    });
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
