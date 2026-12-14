@@ -1,0 +1,17 @@
+/* fonts.css – SF Pro (variable: opsz 17–28, wght 1–1000) */
+
+@font-face {
+    font-family: 'SF Pro';
+    src: url('fonts/SF-Pro.ttf') format('truetype');
+    font-weight: 1 1000;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'SF Pro';
+    src: url('fonts/SF-Pro-Italic.ttf') format('truetype');
+    font-weight: 1 1000;
+    font-style: italic;
+    font-display: swap;
+}
